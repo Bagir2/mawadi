@@ -58,10 +58,14 @@ function vUp(){
   const late=L.filter(x=>x.i.date&&diff(x.i.date)<0).sort((a,b)=>key(a.i).localeCompare(key(b.i)));
   const nextExam=dated.find(x=>x.i.type==='exam')||dated[0];
   const groups=[['هالأسبوع',x=>diff(x.i.date)<=7],['الأسبوعين الجاية',x=>diff(x.i.date)>7&&diff(x.i.date)<=21],['بعدين',x=>diff(x.i.date)>21]];
+  const todayAll=all().filter(x=>x.i.date&&diff(x.i.date)===0).sort((a,b)=>(a.i.done-b.i.done)||key(a.i).localeCompare(key(b.i)));
+  const tdn=todayAll.filter(x=>x.i.done).length;
   let h=topHTML('القادم',`<button class="round" data-act="backup" aria-label="نسخة احتياطية"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></button>`);
+  h+=`<div class="sec" style="margin-top:4px">اليوم${todayAll.length?` · ${tdn}/${todayAll.length}`:''}</div>`+(todayAll.length?`<div class="list">${todayAll.map(x=>rowHTML(x,1)).join('')}</div>`:'<div class="empty" style="padding:16px">ما في شي محدد لليوم. اضغط + واختر «اليوم».</div>');
+  h+='<div style="height:18px"></div>';
   h+=heroHTML(nextExam,nextExam&&nextExam.i.type==='exam'?'الاختبار الجاي':'الجاي');
   if(late.length)h+=`<div class="sec" style="color:var(--red)">فاتت ولم تنجز</div><div class="list">${late.map(x=>rowHTML(x,1)).join('')}</div>`;
-  for(const[t,f]of groups){const g=dated.filter(f).filter(x=>x!==nextExam);if(g.length)h+=`<div class="sec">${t}</div><div class="list">${g.map(x=>rowHTML(x,1)).join('')}</div>`}
+  for(const[t,f]of groups){const g=dated.filter(f).filter(x=>x!==nextExam&&diff(x.i.date)!==0);if(g.length)h+=`<div class="sec">${t}</div><div class="list">${g.map(x=>rowHTML(x,1)).join('')}</div>`}
   const study=L.filter(x=>!x.i.date);
   if(study.length)h+=`<div class="sec">للمذاكرة (بدون تاريخ)</div><div class="list">${study.map(x=>rowHTML(x,1)).join('')}</div>`;
   if(!L.length)h+=`<div class="sec"></div><div class="empty">كل شي خالص 👌<br>أضف اختبار أو مهمة من زر +</div>`;
@@ -111,15 +115,20 @@ function itemSheet(cid,item){
     <div class="chips">${data.courses.map(c=>`<button class="chip${c.id===sel.cid?' on':''}" style="--c:${c.color}" data-cid="${c.id}"><span class="dot" style="--c:${c.color}"></span>${esc(c.name)}</button>`).join('')}</div>
     <div class="seg">${Object.entries(TYPES).map(([k,v])=>`<button data-ty="${k}" class="${k===sel.type?'on':''}">${v}</button>`).join('')}</div>
     <div class="fld"><input id="f-t" maxlength="140" placeholder="${sel.type==='study'?'مثلاً Chapter 3 + فلاش كارد':'مثلاً AspenTech Exam'}" value="${esc(item?.title||'')}" autocomplete="off" enterkeyhint="done"></div>
-    <div class="fld"><label class="ln"><span>التاريخ</span><input id="f-d" type="date" value="${esc(item?.date||'')}"></label><label class="ln"><span>الوقت</span><input id="f-h" type="time" value="${esc(item?.time||'')}"></label>${sel.type!=='study'?`<label class="ln"><span>الوزن %</span><input id="f-w" maxlength="8" inputmode="decimal" placeholder="—" value="${esc(item?.weight||'')}"></label>`:''}</div>
+    <div class="chips" id="dq">${DQ.map(([k,l])=>`<button class="chip k${dqKey(item?.date||'')===k?' on':''}" data-dq="${k}">${l}</button>`).join('')}</div>
+    <div class="fld"><label class="ln"><span>${sel.type==='study'?'يوم المذاكرة':'التاريخ'}</span><input id="f-d" type="date" value="${esc(item?.date||'')}"></label><label class="ln"><span>الوقت</span><input id="f-h" type="time" value="${esc(item?.time||'')}"></label>${sel.type!=='study'?`<label class="ln"><span>الوزن %</span><input id="f-w" maxlength="8" inputmode="decimal" placeholder="—" value="${esc(item?.weight||'')}"></label>`:''}</div>
     <div class="fld"><input id="f-n" maxlength="200" placeholder="ملاحظة (المكان، المواضيع…)" value="${esc(item?.note||'')}" autocomplete="off"></div>
+    ${item&&item.id&&!item.done?'<button class="btn" data-s="tmr">أجّلها يوم</button>':''}
     ${item?'<button class="del" data-s="del">حذف</button>':''}`);
+    document.getElementById('f-d').onchange=e=>markDQ(e.target.value);
   };
   draw();
   sheet.onclick=e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.dataset.cid){const v=collect();sel.cid=b.dataset.cid;draw();restore(v)}
     else if(b.dataset.ty){const v=collect();sel.type=b.dataset.ty;draw();restore(v)}
+    else if(b.dataset.dq){const d=b.dataset.dq==='none'?'':dqDate(+b.dataset.dq);document.getElementById('f-d').value=d;markDQ(d)}
+    else if(b.dataset.s==='tmr'){item.date=dqDate(diff(item.date||iso(today()))>=1?diff(item.date)+1:1);save();render();closeSheet();toast('انتقلت لـ '+fmt(item.date))}
     else if(b.dataset.s==='x')closeSheet();
     else if(b.dataset.s==='del'){const c=data.courses.find(c=>c.items.includes(item));if(c)c.items=c.items.filter(x=>x!==item);save();render();closeSheet();toast('انحذف')}
     else if(b.dataset.s==='ok'){
@@ -131,8 +140,12 @@ function itemSheet(cid,item){
       save();render();closeSheet();toast(item&&item.id?'تم التعديل':'انضاف')}
   };
 }
+const DQ=[['0','اليوم'],['1','بكرة'],['2','بعد بكرة'],['none','بدون تاريخ']];
+const dqDate=n=>{const d=today();d.setDate(d.getDate()+n);return iso(d)};
+const dqKey=v=>{if(!v)return 'none';const n=diff(v);return n>=0&&n<=2?String(n):''};
+const markDQ=v=>{const k=dqKey(v);document.querySelectorAll('#dq .chip').forEach(c=>c.classList.toggle('on',c.dataset.dq===k))};
 const collect=()=>{const g=k=>document.getElementById('f-'+k)?.value??'';return{t:g('t'),d:g('d'),h:g('h'),w:g('w'),n:g('n')}};
-const restore=v=>{for(const k in v){const el=document.getElementById('f-'+k);if(el)el.value=v[k]}};
+const restore=v=>{for(const k in v){const el=document.getElementById('f-'+k);if(el)el.value=v[k]}markDQ(v.d)};
 
 function courseSheet(c){
   let color=c?.color||COLORS[data.courses.length%COLORS.length],armed=false;
